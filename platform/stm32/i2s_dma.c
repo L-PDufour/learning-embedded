@@ -6,10 +6,7 @@
 
 volatile uint32_t i2s_ht_count = 0;
 volatile uint32_t i2s_tc_count = 0;
-/* Counts entries that found both flags pending, i.e. the refill lost at least
- * one half period. Kept as instrumentation: it should stay near zero. */
 volatile uint32_t i2s_late_count = 0;
-
 
 void i2s_dma_config(sample_t *buf, uint32_t len) {
   RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
@@ -49,19 +46,8 @@ void DMA1_Stream7_IRQHandler(void) {
   }
   DMA1->HIFCR = DMA_HIFCR_CHTIF7 | DMA_HIFCR_CTCIF7;
 
-  /* Choose the half the DMA is NOT reading, from the flag that fired - never
-   * from NDTR, which can still hold 0 at the transfer-complete interrupt and
-   * so "looks" like the first half.
-   *
-   *   HT only : half 0 finished, the DMA is reading half 1  -> fill 0
-   *   TC only : half 1 finished, the DMA wrapped to half 0  -> fill 1
-   *   both    : the DMA passed both, so it is reading half 0 again -> fill 1
-   *
-   * Exactly one fill per entry, always. The old code did one fill per pending
-   * flag, so a late entry ran two (~6 ms against a 5.33 ms half), fell a whole
-   * half behind, and kept overwriting the half being played. */
   if (pending == (DMA_HISR_HTIF7 | DMA_HISR_TCIF7)) {
-    i2s_late_count++; /* we lost at least one half period */
+    i2s_late_count++;
     platform_fill_half(1);
   } else if (pending & DMA_HISR_HTIF7) {
     platform_fill_half(0);

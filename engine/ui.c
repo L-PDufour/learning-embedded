@@ -5,8 +5,9 @@
 
 /* Pitch-class names. MusicNote is chromatic from NOTE_C0, so the octave is
  * index arithmetic; only the 12 pitch classes need naming. */
-static const char *const pitch_class[12] = {"C",  "C#", "D",  "D#", "E",  "F",
-                                            "F#", "G",  "G#", "A",  "A#", "B"};
+// static const char *const pitch_class[12] = {"C",  "C#", "D",  "D#", "E", "F",
+//                                             "F#", "G",  "G#", "A",  "A#",
+//                                             "B"};
 
 static uint32_t fmt_u32(char *out, uint32_t n) {
   char tmp[10];
@@ -33,67 +34,67 @@ static uint32_t fmt_u32(char *out, uint32_t n) {
   return len;
 }
 
-static void note_name(MusicNote note, char *out) {
-  const char *s;
-  int k;
-  int i = 0;
+// static void note_name(MusicNote note, char *out) {
+//   const char *s;
+//   int k;
+//   int i = 0;
+//
+//   if (note == NOTE_REST) {
+//     out[0] = '-';
+//     out[1] = '\0';
+//     return;
+//   }
+//   k = (int)note - (int)NOTE_C0;
+//   s = pitch_class[k % 12];
+//   while (s[i] != '\0') {
+//     out[i] = s[i];
+//     i++;
+//   }
+//   out[i] = (char)('0' + (k / 12));
+//   out[i + 1] = '\0';
+// }
 
-  if (note == NOTE_REST) {
-    out[0] = '-';
-    out[1] = '\0';
-    return;
-  }
-  k = (int)note - (int)NOTE_C0;
-  s = pitch_class[k % 12];
-  while (s[i] != '\0') {
-    out[i] = s[i];
-    i++;
-  }
-  out[i] = (char)('0' + (k / 12));
-  out[i + 1] = '\0';
-}
+// static void pattern_token(char *out, MusicNote note) {
+//   char name[4];
+//
+//   if (note == NOTE_REST) {
+//     out[0] = '.';
+//     out[1] = '.';
+//     return;
+//   }
+//   note_name(note, name);
+//   out[0] = name[0];
+//   out[1] = name[1];
+// }
 
-static void pattern_token(char *out, MusicNote note) {
-  char name[4];
-
-  if (note == NOTE_REST) {
-    out[0] = '.';
-    out[1] = '.';
-    return;
-  }
-  note_name(note, name);
-  out[0] = name[0];
-  out[1] = name[1];
-}
-
-static void pattern_row(char *out, const Engine *engine) {
-  uint32_t pos = 0;
-  uint32_t step;
-  uint32_t current;
-  uint32_t count;
-  char token[2];
-
-  current = engine_get_current_step(engine);
-  count = engine_get_num_steps(engine);
-
-  out[pos++] = 'S';
-  out[pos++] = (char)('0' + (current + 1));
-  out[pos++] = ' ';
-
-  for (step = 0; step < count; step++) {
-    pattern_token(token, engine_get_step(engine, step));
-    if (step == current) {
-      out[pos++] = '[';
-      out[pos++] = token[0];
-      out[pos++] = token[1];
-      out[pos++] = ']';
-    } else {
-      out[pos++] = token[0];
-      out[pos++] = token[1];
-    }
-  }
-  out[pos] = '\0';
-}
+// static void pattern_row(char *out, const Engine *engine) {
+//   uint32_t pos = 0;
+//   uint32_t step;
+//   uint32_t current;
+//   uint32_t count;
+//   char token[2];
+//
+//   current = engine_get_current_step(engine);
+//   count = engine_get_num_steps(engine);
+//
+//   out[pos++] = 'S';
+//   out[pos++] = (char)('0' + (current + 1));
+//   out[pos++] = ' ';
+//
+//   for (step = 0; step < count; step++) {
+//     pattern_token(token, engine_get_step(engine, step));
+//     if (step == current) {
+//       out[pos++] = '[';
+//       out[pos++] = token[0];
+//       out[pos++] = token[1];
+//       out[pos++] = ']';
+//     } else {
+//       out[pos++] = token[0];
+//       out[pos++] = token[1];
+//     }
+//   }
+//   out[pos] = '\0';
+// }
 
 static const char *ui_wave_name(WaveType wave) {
   switch (wave) {
@@ -146,7 +147,7 @@ void ui_render(Engine *engine, const UiStatus *status) {
   char vol[11];
   char cutoff[11];
   char resonance[11];
-  char pattern[22];
+  // char pattern[22];
   float hz;
 
   TB_ASSERT(engine != 0);
@@ -161,7 +162,7 @@ void ui_render(Engine *engine, const UiStatus *status) {
   fmt_u32(vol, status->volume);
   fmt_u32(cutoff, (uint32_t)(hz + 0.5f));
   fmt_u32(resonance, (uint32_t)(engine_get_resonance(engine) * 10.0f + 0.5f));
-  pattern_row(pattern, engine);
+  // pattern_row(pattern, engine);
 
   ssd1306_clear(); /* else characters ghost between frames */
 
@@ -179,5 +180,5 @@ void ui_render(Engine *engine, const UiStatus *status) {
   ssd1306_draw_string(66, 2, "Hz");
   ssd1306_draw_string(0, 3, "RES");
   ssd1306_draw_string(30, 3, resonance);
-  ssd1306_draw_string(0, 5, pattern);
+  // ssd1306_draw_string(0, 5, pattern);
 }

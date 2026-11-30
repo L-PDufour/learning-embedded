@@ -1,41 +1,21 @@
 #include "adc.h"
+void adc_init(void) {
+  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
+  GPIOA->MODER |= (3U << 2) | (3U << 4) | (3U << 6);
 
-#define GPIOAEN (1U << 0)
-#define ADC1EN (1U << 8)
-#define ADC_CH1 (1U << 0)
-#define ADC_SEQ_LEN_1 0x00
-#define CR2_ADCON (1U << 0)
-#define CR2_CONT (1U << 1)
-#define CR2_SWSTART (1U << 30)
-#define SR_EOC (1U << 1)
+  RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;
 
-void pa1_adc_init(void) {
-  /****Configure the ADC GPIO Pin**/
-  /*Enable clock access to GPIOA*/
-  RCC->AHB1ENR |= GPIOAEN;
-  /*Set PA1 mode to analog mode*/
-  GPIOA->MODER |= (1U << 2);
-  GPIOA->MODER |= (1U << 3);
-  /****Configure the ADC Module**/
-  /*Enable clock access to the ADC module*/
-  RCC->APB2ENR |= ADC1EN;
-  /*Set conversion sequence start*/
-  ADC1->SQR3 = ADC_CH1;
-  /*Set conversion sequence length*/
-  ADC1->SQR1 = ADC_SEQ_LEN_1;
-  /*Enable ADC module*/
-  ADC1->SMPR2 |= (7U << 3);
-  ADC1->CR2 |= CR2_ADCON;
+  ADC1->SQR1 = 0;
+  ADC1->SMPR2 = (4U << 3) | (4U << 6) | (4U << 9);
+  ADC1->CR2 |= ADC_CR2_ADON;
 }
-void start_conversion(void) {
-  /*Enable continuous conversion*/
-  ADC1->CR2 |= CR2_CONT;
-  /*Start ADC conversion*/
-  ADC1->CR2 |= CR2_SWSTART;
-}
-uint32_t adc_read(void) {
+
+uint32_t adc_read(uint8_t channel) {
+
+  ADC1->SQR3 = channel;
+  ADC1->CR2 |= ADC_CR2_SWSTART;
   /*Wait for conversion to be complete*/
-  while (!(ADC1->SR & SR_EOC)) {
+  while (!(ADC1->SR & ADC_SR_EOC)) {
   }
   /*Read converted value*/
   return (ADC1->DR);
