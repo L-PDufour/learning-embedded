@@ -22,6 +22,21 @@ Filter filter_init(void) {
   return filter;
 }
 
+static void filter_update_f(Filter *filter) {
+  float f;
+  float fmax;
+
+  f = 2.0f * PI * filter->cutoff / SAMPLE_RATE;
+  if (f > 1.0f) {
+    f = 1.0f;
+  }
+  fmax = 3.8f / (2.0f * filter->q + 1.0f);
+  if (f > fmax) {
+    f = fmax;
+  }
+  filter->f = f;
+}
+
 void filter_set_resonance(Filter *filter, float resonance) {
   if (resonance < 0.0f)
     resonance = 0.0f;
@@ -30,13 +45,12 @@ void filter_set_resonance(Filter *filter, float resonance) {
 
   filter->resonance = resonance;
   filter->q = DAMP_MAX - resonance * (DAMP_MAX - DAMP_MIN);
+  filter_update_f(filter); /* q moved: the stable f range moved with it */
 }
 
 void filter_set_cutoff(Filter *filter, float cutoff) {
   filter->cutoff = cutoff;
-  filter->f = 2.0f * PI * cutoff / SAMPLE_RATE;
-  if (filter->f > 1.0f)
-    filter->f = 1.0f;
+  filter_update_f(filter);
 }
 
 void filter_set_filter_type(Filter *filter, FilterType new_filter) {

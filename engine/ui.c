@@ -5,34 +5,10 @@
 
 /* Pitch-class names. MusicNote is chromatic from NOTE_C0, so the octave is
  * index arithmetic; only the 12 pitch classes need naming. */
+
 // static const char *const pitch_class[12] = {"C",  "C#", "D",  "D#", "E", "F",
 //                                             "F#", "G",  "G#", "A",  "A#",
 //                                             "B"};
-
-static uint32_t fmt_u32(char *out, uint32_t n) {
-  char tmp[10];
-  uint32_t len = 0;
-  uint32_t i = 0;
-
-  if (n == 0) {
-    out[0] = '0';
-    out[1] = '\0';
-    return 1;
-  }
-
-  while (n > 0) {
-    tmp[len] = (char)('0' + (n % 10));
-    n /= 10;
-    len++;
-  }
-
-  for (i = 0; i < len; i++) {
-    out[i] = tmp[len - 1 - i];
-  }
-  out[len] = '\0';
-
-  return len;
-}
 
 // static void note_name(MusicNote note, char *out) {
 //   const char *s;
@@ -143,42 +119,14 @@ static const char *ui_mode_name(Mode mode) {
 }
 
 void ui_render(Engine *engine, const UiStatus *status) {
-  char bpm[11];
-  char vol[11];
-  char cutoff[11];
-  char resonance[11];
-  // char pattern[22];
-  float hz;
-
   TB_ASSERT(engine != 0);
   TB_ASSERT(status != 0);
-
-  hz = engine_get_cutoff(engine);
-  if (hz < 0.0f) {
-    hz = 0.0f;
-  }
-
-  fmt_u32(bpm, engine_get_bpm(engine));
-  fmt_u32(vol, status->volume);
-  fmt_u32(cutoff, (uint32_t)(hz + 0.5f));
-  fmt_u32(resonance, (uint32_t)(engine_get_resonance(engine) * 10.0f + 0.5f));
-  // pattern_row(pattern, engine);
 
   ssd1306_clear(); /* else characters ghost between frames */
 
   ssd1306_draw_string(0, 0, ui_mode_name(engine_get_mode(engine)));
-  ssd1306_draw_string(30, 0, bpm);
-  ssd1306_draw_string(54, 0, "BPM");
-  ssd1306_draw_string(84, 0, "VOL");
-  ssd1306_draw_string(108, 0, vol);
   ssd1306_draw_string(0, 1, "WAVE");
   ssd1306_draw_string(30, 1, ui_wave_name(engine_get_wave(engine)));
   ssd1306_draw_string(60, 1, "FILT");
   ssd1306_draw_string(90, 1, ui_filter_name(engine_get_filter(engine)));
-  ssd1306_draw_string(0, 2, "CUT");
-  ssd1306_draw_string(30, 2, cutoff);
-  ssd1306_draw_string(66, 2, "Hz");
-  ssd1306_draw_string(0, 3, "RES");
-  ssd1306_draw_string(30, 3, resonance);
-  // ssd1306_draw_string(0, 5, pattern);
 }

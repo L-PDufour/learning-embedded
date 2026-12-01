@@ -1,6 +1,7 @@
 #include "adc.h"
 void adc_init(void) {
-  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
+  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOCEN;
+  GPIOC->MODER |= (3U << 6);
   GPIOA->MODER |= (3U << 2) | (3U << 4) | (3U << 6);
 
   RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;

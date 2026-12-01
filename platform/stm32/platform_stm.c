@@ -185,19 +185,31 @@ static float read_pot(uint8_t channel, Pot *pot) {
 }
 
 static uint8_t poll_pots(void) {
-  static Pot res, cut, vol;
+  static Pot res, cut, vol, tempo;
   static float applied_res = -1.0f;
   static float applied_cut = -1.0f;
   static int applied_vol = -1;
+  static float applied_tempo = -1.0f;
   float r = read_pot(CHANNEL_RES, &res);
   float c = read_pot(CHANNEL_CUT, &cut);
   float v = read_pot(CHANNEL_VOL, &vol);
+  float t = read_pot(CHANNEL_TEMPO, &tempo);
   int pct;
+  uint32_t bpm;
   uint8_t changed = 0;
 
   if (r != applied_res) {
     engine_set_resonance(&e, r * RESONANCE_MAX);
     applied_res = r;
+    changed = 1;
+  }
+  if (t != applied_tempo) {
+    bpm = 40U + (uint32_t)(t * 200.0f + 0.5f);
+    if (bpm > 240U) {
+      bpm = 240U;
+    }
+    engine_set_bpm(&e, bpm);
+    applied_tempo = t;
     changed = 1;
   }
   if (c != applied_cut) {
@@ -306,9 +318,9 @@ void platform_init(void) {
       if (poll_buttons()) {
         ui_dirty = 1;
       }
-      if (poll_pots()) {
-        ui_dirty = 1;
-      }
+      /* Pot values are not on screen for now: sampling them must not force a
+       * redraw, or a jittery input pins the display at its 20 Hz ceiling. */
+      (void)poll_pots();
 
       /* Redraw at a fixed rate, never inside the pad scan. One changed page is
        * ~11.5 ms of blocking I2C at 100 kHz, which stalled the scan loop and
