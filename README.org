@@ -1,644 +1,102 @@
-#+TITLE: STM32 Synth Project
-#+AUTHOR: Leon Pierre Dufour
+#+TITLE: Synthétiseur STM32
+#+AUTHOR: Léon Pierre Dufour
 #+DATE: 2026-08-04
-#+OPTIONS: toc:t
-#+TODO: TODO NEXT BLOCKED | DONE CUT
 
-* Overview
+* Présentation
 
-A bare-metal software synthesizer running on the STM32F411E-DISCOVERY.
-Designed to be fun for a kid.
+Synthétiseur logiciel bare-metal pour la carte STM32F411E-DISCOVERY. Le moteur
+utilise C99, sans dépendance à la plateforme : le même code tourne sur le
+microcontrôleur et sur le desktop. Séquenceur 8 pas, quatre formes d'onde,
+filtre réglable, sortie stéréo 16 bits via I2S vers le codec CS43L22, alimentée
+par DMA.
 
-Status: October 2026. The codec is fully brought up and audio is live on
-hardware: reset, the I2C control bus, the chip-ID read, the CS43L22 init, the
-I2S3 data path, circular DMA, and a half-transfer/transfer-complete ping-pong
-interrupt that streams the real engine as stereo. The engine runs in real time
-on the MCU (full 8-step major scale melody, 2 KB DMA buffer). Host-side MVP work
-(Phase 2) is still pending. The V1 control surface (8 pads + rotary encoder + 3
-pots + SSD1306 OLED) is designed; so far the OLED is up (V1 build step B) and
-the pads/encoder/pots are not; see "Controls (V1)".
+* État
 
-* Goals
-
-- Small, finishable embedded project
-- Clean architecture separating engine from hardware
-- Multi-platform from same codebase
-- Fun for kids to use
-
-* AI Use & Authorship
-
-This project was built with an AI coding agent used as a tutor and
-pair-programmer. The owner is a web developer on their first embedded program,
-and the agent's role was to explain the embedded concepts (registers,
-peripherals, toolchain, build flow), review code, diagnose bugs, and draft
-documentation - not to write code silently.
-
-- Code is mostly owner-written: the project runs in "tutor mode", where the
-  agent explains and the owner types. Some changes were applied by the agent
-  (a few bug fixes, and much of this README and the teaching ledger); each such
-  case is noted in the session history in =TEACHING.org=.
-- The agent provided research and debugging help: decoding datasheet register
-  tables (e.g. the CS43L22 gain registers), reading the linker map to find what
-  pulls library code in, and the ST-Link/OpenOCD debugging recipe.
-- =TEACHING.org= is the durable ledger of what was tutored, what was verified,
-  and who wrote what, so the exact split is on record.
-
-* Roadmap (V1 = the final product)
-
-The MVP is the final product: a playable, kid-friendly step-sequencer synth.
-High-level milestones and a low-level task map follow; the =TODO List= holds the
-per-task detail.
-
-** High level
-
-1. *DONE - Make it sound.* Codec, I2S, DMA and the engine live on hardware.
-2. *NOW - Make it playable.* Build the V1 control surface (Phase 6).
-3. *THEN - Make it nice.* Filter types, retro sound, boot pattern, volume cap.
-4. *FINISH - Make it real.* Enclosure / faceplate, labels, demo.
-
-** Low level (remaining)
-
-| Area     | Task                                               | Status |
-|----------+----------------------------------------------------+--------|
-| Engine   | =set_step_note= done; =toggle_step= cut            | DONE   |
-| Engine   | =FILTER_HIGH_PASS= / =FILTER_NONE= + audition mode | DONE   |
-| Engine   | cut =platform_cli.c= to a major scale              | TODO   |
-| Platform | runtime =codec_set_volume()=                       | TODO   |
-| Platform | add =ssd1306.c= to =ARM_SRCS= + fix driver         | DONE   |
-| Controls | ADC pots, rotary encoder, pad scan                 | TODO   |
-| Controls | PLAY/EDIT state machine + live audition            | TODO   |
-| Controls | wave / filter cycle buttons                        | TODO   |
-| Polish   | boot pattern + volume safety cap                   | TODO   |
-| Polish   | 3D-printed faceplate, labels, demo                 | TODO   |
-
-The ordered, verifiable steps are in =V1 Build Plan (step-by-step)= below.
-
-* V1 Build Plan (step-by-step)
-
-Work top to bottom; every step ends in an observable check so you always know
-you are unstuck. Host steps (A) need no hardware. Keep the engine platform-free
-(no stdio, no STM32 headers). Match the existing style: top-of-block declarations
-and =/* */= comments. Every change must keep both =make cli= and =make= green
-under =-Werror=.
-
-** Work loop
-
-- Host: =make cli && ./synth | aplay -f S16_LE -r 48000 -c 1=
-- Hardware: =make && make flash= (board on USB ST-LINK). Debug with OpenOCD in one
-  terminal and =lldb synth.elf= + =gdb-remote localhost:3333= in another. When
-  dumping live state, vary the halt delay so it never lands on the
-  same loop phase twice (a fixed =sleep= can read all-zeros on the =NOTE_REST=
-  step).
-
-** DONE A. Engine API + filter types + audition (host)
-
-1. =engine_set_step_note(e, step, note)= in =engine/engine.c=, declared in
-   =Inc/engine.h=. Bounds-check =step=, set =steps[step].note= and
-   =steps[step].enabled = (note != NOTE_REST)=.
-2. =engine_get_step(e, step)= - return the =Step= (for the OLED).
-3. Extend =FilterType= with =FILTER_HIGH_PASS= and =FILTER_NONE=. In
-   =filter_process=: =HIGH_PASS= returns =sample - lp= (reuse the one-pole LP
-   state, subtract); =NONE= returns the input unchanged.
-4. =engine_set_cutoff(e, hz)= - thin wrapper over =filter_set_cutoff=.
-5. Audition: add =uint8_t editing;= to =Engine=. Split =next_sample= into
-   =calculate_step= (the step clock, gated by =editing=) and =apply_step(step)=,
-   which reads note, =enabled= and frequency from the same =Step= and drives
-   =phase_inc=/=ramp= (a rest = silence). =current_step= is the single pitch
-   source; no separate audition-note field.
-- *Verify:* =make cli= stays green and =./synth= still plays the same melody.
-  Optionally drive the new setters from =platform_cli.c= to hear a change live.
-
-** DONE B. OLED bring-up (hardware)
-
-1. Add =src/ssd1306.c= to =ARM_SRCS= in the Makefile.
-2. Fix the driver in =src/ssd1306.c=:
-   - =ssd1306_cmd()=/=ssd1306_data()= passed =char *= to =i2c1_burst_write(...,
-     const uint8_t *)= -> =-Werror=pointer-sign=; use =uint8_t=.
-   - =ssd1306_data()= wrote =len-1= bytes from =data+1= (dropped byte 0) -> write
-     =len= bytes from =data=.
-   - =ssd1306_update()= sent column-set =0x10= twice -> first must be =0x00=.
-3. Add ~100 ms settle delays in =ssd1306_init()=: one before the sequence
-   (power-on) and one after the charge-pump command (=0x8D, 0x14=).
-4. In =platform_stm.c=, after =i2c1_init()=, call =ssd1306_init()=,
-   =ssd1306_clear()=, =ssd1306_draw_string(0, 0, "hello")=, =ssd1306_update()=.
-- *Verify:* "hello" appears and the codec chip-ID read still succeeds (shared
-  I2C1 bus: =0x3C= vs =0x4A=; LED = 3 slow blinks).
-- *Debug note:* the blank screen was *not* the address or the wiring - =0x3C=
-  ACKed and every command and 128-byte page write completed. It was **timing**:
-  the charge pump / power-on had not settled before the init burst. Confirmed
-  with the panel's own =0xA5= "entire display ON" self-test (solid screen).
-
-** NEXT C. One pot -> live value on OLED (hardware)
-
-1. Enable ADC1 on PA1; polled single conversion in the main loop.
-2. Average a few samples, map 0-4095 to 40-240, show the number on the OLED.
-3. Add slew/deadband so a noisy pot does not flicker the display.
-- *Verify:* turn the pot, watch the value track on the OLED.
-
-** D. Pads + encoder -> step / note on OLED (hardware)
-
-1. Configure the 8 pad pins as inputs with pull-ups; scan + debounce (N stable
-   samples), detect press/release edges.
-2. Encoder on PB4/PB5: poll quadrature (or TIM3 encoder mode); a detent = one
-   step through ={REST, C4, D4, E4, G4, A4, C5, D5, E5, G5, A5}=.
-3. A pad press selects a step; show selected step + note on the OLED.
-- *Verify:* each pad changes the step number; the encoder steps the note name.
-
-** E. PLAY/EDIT state machine + audition (hardware)
-
-1. Pad press -> set =e->audition=1= and =audition_note= to that step's note;
-   release -> =audition=0=. The sequence pauses while held (audio keeps streaming).
-2. The encoder calls =engine_set_step_note= and updates =audition_note=, so you
-   hear the note change live.
-3. OLED shows =PLAY= vs =EDIT=, selected step, note, and the 8-step pattern.
-4. RT safety: the UI writes =Engine= while the DMA ISR reads it; wrap multi-field
-   updates in a =PRIMASK= critical section.
-- *Verify:* hold a pad -> loop pauses and the note sustains; turn the encoder ->
-   pitch changes live; release -> loop resumes.
-
-** F. Wave/filter cycle + volume (hardware)
-
-1. Wave button: =engine_set_wave(e, (e->wave+1) % 4)=. Filter button: cycle
-   =LOW_PASS -> HIGH_PASS -> NONE=.
-2. Add =codec_set_volume(percent)= in =src/codec.c= (reuse =volume_to_reg=);
-   write =MASTER_A/B_VOL=. Wire the volume pot to it.
-3. Cutoff pot -> =engine_set_cutoff=; tempo pot -> =engine_set_bpm=.
-4. Map pots: tempo 40-240, cutoff ~200-12000 Hz (log), volume 0-cap (80).
-- *Verify:* each control changes its value on the OLED and is audible.
-
-** G. Polish
-
-1. Default boot pattern (so it makes sound on power-up).
-2. Volume safety cap (e.g. 80).
-3. Faceplate / case + labels; final demo.
-
-* V2 Ideas (post-V1)
-
-Not commitments - a parking lot for after V1 is playable. Ordered by value per
-line of code.
-
-** Smallest biggest win: ADSR envelope
-- Today =apply_voice= slews =ramp= toward 0 or 1 at =1/256= per sample (a fixed
-  ~5.3 ms attack/release, no decay or sustain), so every note is an organ drone.
-- Fixed-time ADSR with no new controls (attack ~5 ms, decay ~80 ms, sustain
-  ~0.6, release ~100 ms): roughly 20-30 lines, no RAM, negligible CPU.
-- Trigger on note change or gate rising; keep the no-phase-reset behaviour.
-- Unlocks filter-envelope amount and LFO -> amp later.
-- Fallback if that is still too much: AD-only exponential decay (~10 lines),
-  at the cost of held MONO notes fading out.
-
-** Cheap voicing upgrades
-- LFO: rate/depth/shape, destination pitch, cutoff, amp or PWM.
-- Glide/portamento by slewing =phase_inc=.
-- Pulse-width control on the square, sub-oscillator, second detuned oscillator.
-- Octave transpose.
-- Filter envelope amount and key tracking (needs ADSR first).
-
-** Effects (check the 16 MHz CPU budget first)
-- Drive: stateless waveshaper, no RAM, a few cycles/sample - easiest.
-- Chorus: 10-30 ms delay line (~1-3 KB mono) plus an LFO - moderate CPU.
-- Delay: 250 ms mono =int16= needs 24 KB, 500 ms needs 48 KB; add feedback,
-  dry/wet and a safety clamp.
-- Reverb: likely 25-50 KB and high CPU; realistically needs the 100 MHz PLL.
-- Raising SYSCLK to 100 MHz is the enabler: update flash wait states, SysTick,
-  I2C =FREQ= (hardcoded for 16 MHz) and the APB prescalers.
-
-** Deliberately out of scope for V1
-- Polyphony / voice allocation, velocity (the pads are on/off), pitch bend and
-  mod wheel (no hardware), full modulation matrix.
-
-* Board Change (April -> August 2026)
-
-Originally targeted the STM32F446RE, which has two internal 12-bit DACs.
-Now targeting the STM32F411E-DISCOVERY.
-
-*** IMPORTANT: the STM32F411 has no internal DAC.
-
-The F401/F411 "access line" omits the DAC peripheral entirely. The
-32F411EDISCOVERY product page lists an "audio DAC with integrated class-D
-speaker driver" - that is a *separate chip on the board* (Cirrus Logic
-CS43L22), listed alongside the gyroscope and microphone, not a peripheral
-inside the MCU.
-
-Practical consequence: audio leaves the MCU over *I2S*, not via a DAC
-register write.
-
-*** Reference manual note
-
-Chapter 14 "DAC" belongs to *RM0090* (F405/407/427/429). The correct manual
-for this board is *RM0383*, which has no DAC chapter. Board-level pinout and
-schematic live in *UM1842*.
-
-*** Why stay on the F411 anyway
-
-- The board is already on the desk and has a 3.5mm jack wired
-- Repo is already half-migrated (=stm32f411_startup.c=, linker script matches
-  512K/128K of the F411VE)
-- Stereo 16-bit sounds better than 12-bit mono
-- Retro character is an *engine* setting, not a hardware limitation, so
-  nothing is lost by using a good converter
+- Audio live sur hardware : I2C1 pour la configuration du codec, I2S3 +
+  DMA circulaire, interruption ping-pong qui alimente le moteur en temps réel.
+- Moteur : 8 pas, gamme majeure, oscillateur, enveloppe, filtre
+  passe-bas/passe-haut/passe-bande avec résonance (potentiomètre sur PA1).
+- Écran OLED SSD1306 (I2C1) : tempo, volume, forme d'onde, filtre, motif.
+- Reste à faire pour la V1 : pads, encodeur rotatif, deux autres
+  potentiomètres, machine PLAY/STOP.
+- Démo desktop : arpège et balayage du cutoff
+  (=platform/desktop/platform_cli.c=).
 
 * Architecture
 
-** The Core Principle
+Trois couches ; le moteur ne connaît que des concepts musicaux, jamais un
+registre ni une broche.
+
+| Couche        | Rôle                                                    |
+|---------------+---------------------------------------------------------|
+| =engine/=     | oscillateur, enveloppe, filtre, séquenceur — C99 pur    |
+| =Inc/=        | en-têtes partagés, dont =platform.h= (interface audio)  |
+| =platform/=   | une implémentation par cible : =desktop/=, =stm32/=     |
+
+La plateforme appelle =engine_fill_buffer()= et pousse le bloc vers stdout ou
+vers le DMA.
+
+* Chemin du signal
 
 #+BEGIN_EXAMPLE
-Hardware Input -> Hardware Layer -> Software Engine -> Hardware Layer -> Sound Output
+engine -> DMA (ping-pong) -> I2S3 -> CS43L22 -> jack 3,5 mm
+                                    ^
+                               I2C1 (config, une fois au boot)
 #+END_EXAMPLE
 
-The software engine is sandwiched between two hardware layers. It speaks only
-in musical concepts, never in pins, registers or voltages.
+Deux bus, deux rôles : I2C1 configure le codec (format, volume, alimentation),
+I2S3 transporte le flux d'échantillons. Ils se testent séparément.
 
-** Layers
+* Contrôles (V1)
 
-*** Engine (pure C99, zero platform deps)
-- Oscillator
-- Envelope (attack/release ramp; full ADSR deferred)
-- Filter
-- Step Sequencer
-- Knows nothing about STM32, miniaudio, or any platform
+| Contrôle     | Matériel          | Action                                            |
+|--------------+-------------------+---------------------------------------------------|
+| 8 pads       | boutons           | PLAY : maintenir pour éditer ; STOP : jouer       |
+| Note         | encodeur rotatif  | note du pas sélectionné (=NOTE_REST= et au-delà)  |
+| PLAY / STOP  | push de l'encodeur| bascule du transport                              |
+| Tempo        | potentiomètre     | 40-240 BPM                                        |
+| Cutoff       | potentiomètre     | ~200 Hz - 12 kHz                                  |
+| Volume       | potentiomètre     | volume maître, plafonné                           |
+| Wave/Filter  | boutons           | 4 ondes / LP, HP, bypass                          |
+| Écran        | OLED SSD1306      | état, valeurs, motif 8 pas                        |
 
-*** Hardware Abstraction (HAL)
-- Abstract interface between engine and platform
-- Just function signatures both sides agree on
-- Engine calls it, platform implements it
+Deux états : PLAY (la boucle tourne, maintenir un pad l'auditionne) et STOP
+(les 8 pads forment un clavier d'une octave). Une seule voix, pas de layering.
 
-*** Platform Layer (one per target)
-- =stm32/= - I2S + DMA + CS43L22 codec control over I2C
-- =desktop/= - stdout pipe to aplay, later miniaudio
+* Feuille de route
 
-* Signal Path (F411E-DISCO)
+1. Sonore — codec, DMA, moteur : fait.
+2. Jouable — surface de contrôle V1.
+3. Fini — motif au démarrage, plafond de volume, boîtier.
+
+* Compiler et vérifier
 
 #+BEGIN_EXAMPLE
-engine -> ring buffer -> DMA -> I2S3 (SPI3) -> CS43L22 -> 3.5mm jack
-                                   ^
-                              I2C1 (config only, once at startup)
+make cli && ./synth | aplay -f S16_LE -r 48000 -c 1   # desktop
+make && make flash                                     # carte (ST-Link)
 #+END_EXAMPLE
 
-Two buses, two jobs:
+Toolchain LLVM uniquement (=clang=, =arm-clang=, =ld.lld=) via le flake Nix.
+Le firmware est lié en =-nostdlib= ; =platform/stm32/aeabi.c= fournit
+=__aeabi_memcpy4= faute d'archive compiler-rt ARM. Style C89 malgré
+=-std=c99= : déclarations en tête de bloc, commentaires =/* */=, et
+=-Wall -Wextra -Wpedantic=.
 
-| Bus  | Role            | Traffic                                    |
-|------+-----------------+--------------------------------------------|
-| I2C1 | Control channel | One-time setup: format, volume, power, mute |
-| I2S3 | Data channel    | Continuous sample stream, DMA-fed           |
+* Arborescence
 
-They fail independently, so they get tested independently.
-
-* Targets
-
-| Target  | Audio Out             | Input                             | Status   |
-|---------+-----------------------+-----------------------------------+----------|
-| Desktop | stdout pipe to aplay  | hardcoded                         | Working  |
-| STM32   | I2S + CS43L22 codec   | 8 pads + encoder + pots + OLED    | Designed |
-| WASM    | Browser audio         | Browser                           | Later    |
-
-* Toolchain
-
-| Tool       | Choice              | Reason                        |
-|------------+---------------------+-------------------------------|
-| Language   | C99                 | Portable, embedded friendly   |
-| Build      | plain Make          | Suckless, already have it     |
-| Compiler   | Clang / LLVM        | Already in Nix flake          |
-| Debugger   | LLDB + OpenOCD      | Terminal native               |
-| Audio lib  | miniaudio (header)  | Single header, no deps        |
-| Audio out  | stdout pipe aplay   | Most suckless option          |
-
-* The Sequencer
-
-** Scope (MVP)
-- 8 steps (decided August 2026)
-- Each step is a 16th: =samples_per_step = SAMPLE_RATE * 60 / (bpm * 4)=.
-  8 steps = 2 beats = 1 s loop at 120 BPM.
-- Major scale (no wrong notes, kid friendly)
-- Each step has an on/off state and an assigned note
-- Loops continuously
-
-Note: =platform_cli.c= currently hardcodes a major scale loop; Phase 2
-replaces it with the 8-step MVP pattern.
-
-** Controls (V1, planned)
-
-Two transport states, toggled by the encoder push:
-
-- *PLAY* - the 8-step loop runs; the display shows the current step and pattern.
-  Press-and-hold a pad to momentarily pause on that step and audition it; the
-  encoder edits that step's note; release resumes. (This is the engine's
-  =editing= path.)
-- *STOP* - the loop is halted and the 8 pads become a one-octave major keyboard
-  (=C D E F G A B C=): the same hardware is a monosynth you can play live. One
-  voice only, so there is no layering and you cannot play over the sequence.
-
-| Control       | Physical          | Action                                          |
-|---------------+-------------------+-------------------------------------------------|
-| 8 pads        | buttons           | PLAY: hold = edit that step; STOP: play a note  |
-| Note          | rotary encoder    | selected step's note, =NOTE_REST=..major        |
-| Encoder push  | push-switch       | toggle PLAY / STOP                              |
-| Tempo         | potentiometer     | 40-240 BPM                                      |
-| Filter cutoff | potentiometer     | ~200 Hz - 12 kHz                                |
-| Volume        | potentiometer     | codec master, hard-capped for safety            |
-| Wave          | button            | cycle =(wave+1) % 4=                            |
-| Filter        | button            | cycle =LP -> HP -> Bypass= (=type+1) % 3=       |
-| Display       | SSD1306 OLED, I2C | state, values, 8-step pattern                   |
-
-The note control folds step on/off into pitch: the bottom of its range is
-=NOTE_REST=, matching the engine rule =enabled = note != REST=, so there is no
-separate on/off control.
-
-Filter select uses the engine =FilterType= (=NONE / BAND_PASS / LOW_PASS /
-HIGH_PASS=), a two-pole state-variable filter: all three responses come from the
-same core, so the V1 button can cycle any subset. The planned button order stays
-LP -> HP -> Bypass.
-
-** Bill of Materials (V1)
-
-| Part                                            | Qty | Purpose                       |
-|-------------------------------------------------+-----+-------------------------------|
-| SSD1306 128x64 OLED, I2C, 0.96", 4-pin (=0x3C=) | 1   | display                       |
-| Rotary encoder EC11, detented, push-switch      | 1   | note (push = play/stop later) |
-| Potentiometer 10 kOhm linear                    | 3   | tempo, cutoff, volume         |
-| Knobs (1 D-shaft + 3 pot)                       | 4   |                               |
-| Tactile buttons 6x6 mm (24 mm arcade later)     | 10  | 8 pads + wave + filter        |
-| Breadboard + jumpers + female headers           | 1   | prototype                     |
-| 74HC165 shift register (DIP)                    | 2   | future input expansion        |
-| Proto-shield / perfboard + enclosure            | 1   | V1 permanence (3D-print panel)|
-
-*Board decision:* keep the STM32F411E-DISCOVERY. This is a one-off, expandable
-build, and the on-board CS43L22 + 3.5 mm jack do the audio work a bare F411
-cannot (no internal DAC). The platform layer is isolated, so shrinking to a
-custom board later only rewrites =platform_stm.c= and the drivers, never the
-engine.
-
-Candidate pin map (verify against UM1842 before wiring): pots PA1/PA2/PA3
-(ADC1), encoder PB4/PB5 (TIM3 encoder mode), wave/filter buttons PB0/PB1, pads
-PB7/PB8/PB10/PB12/PB13/PB14/PB15/PC0, OLED + codec on I2C1 PB6/PB9.
-
-* Engine API
-
-** Input side (musical events in)
 #+BEGIN_EXAMPLE
-set_step_note(step, note)   <- on/off folded in: note == NOTE_REST disables
-set_tempo(bpm)
+engine/        moteur portable, table d'onde, ui.c (état -> texte)
+platform/      desktop/ (stdout -> aplay) et stm32/ (codec, I2S, DMA, GPIO,
+               ADC, OLED, sysTick)
+Inc/           en-têtes partagés
+chip_headers/  CMSIS pour STM32F4
+tools/         générateur de la table d'onde
+main.c         point d'entrée commun, appelle platform_init()
 #+END_EXAMPLE
 
-=Engine.steps[]= stores ={note, enabled}= (see =Inc/engine.h=).
-=engine_set_step_note= is implemented and sets =enabled = (note != NOTE_REST)=;
-a separate =toggle_step= is CUT for V1 (on/off folds into the note).
-=engine_set_bpm= covers tempo.
+* Références
 
-** Output side (samples out)
-#+BEGIN_EXAMPLE
-fill_buffer(buf, n)   <- primary; DMA and miniaudio both want blocks
-get_next_sample()     <- convenience wrapper over the above
-#+END_EXAMPLE
-
-The current =platform_audio_write(sample_t)= is one sample per call. That is
-fine for a stdout pipe and unusable for DMA. The block form is the real
-interface.
-
-* Assets Already In Hand
-
-Do not rewrite these - they cut real work off the codec path.
-
-| File          | Value for this project                                |
-|---------------+-------------------------------------------------------|
-| =src/i2c.c=   | Complete blocking I2C1 driver, burst read/write       |
-| =src/ssd1306.c= | Proves that I2C driver works against a real device  |
-| =src/systick.c= | Millisecond delays, needed between codec register writes |
-| =src/dma.c=   | DMA idioms already understood, needs retarget to I2S   |
-
-*** Caveat on =i2c.c=
-Resolved (Sep 2026): the CS43L22 sits on *PB6 = SCL, PB9 = SDA* (AF4), not the
-PB8 the OLED driver assumed. =src/i2c.c= now configures the pins from a
-descriptor and exposes a single-byte write. It still hardcodes
-=I2C1->CR2 = 16= (16 MHz PCLK1); raising the system clock later would silently
-break the I2C timing, so revisit that when the clock tree changes.
-
-* TODO List
-
-** DONE Phase 1 - Engine correctness (desktop only, no hardware)
-
-*** DONE Restore =make cli= - finish the engine refactor
-CLOSED: [2026-08-31 Mon 19:56]
-    =engine.c= is mid-refactor and does not compile (=oscillator(e->wave, )=,
-    undefined =current_cycle=/=period=, stale =sample_idx= init). Get the host
-    build green before anything else.
-*** DONE Un-swap =WAVE_SAW= and =WAVE_SINE=
-*** DONE Fix the rest check - compare note index, not frequency
-CLOSED: [2026-09-02 Wed 06:01]
-*** DONE Reconcile =engine_next_sample= signature
-CLOSED: [2026-09-02 Wed 06:01]
-    Delete the =PLATFORM_STM32= sample-type split; standardise on =int16_t=.
-*** DONE Add per-note phase accumulator
-CLOSED: [2026-09-08 Tue 20:49]
-    Fractional increment. Fixes both step-boundary clicks and upper-octave
-    detuning in one change.
-*** DONE Decide step subdivision
-    16ths: =samples_per_step = SAMPLE_RATE * 60 / (bpm * 4)=. 8 steps = 1 s @
-    120 BPM.
-*** DONE Move =SAMPLE_RATE= to 48000
-CLOSED: [2026-09-08 Tue 20:49]
-    Divides cleanly off PLLI2S later. Doing it now means the desktop build and
-    the hardware build agree, and pitch bugs surface on the easy platform.
-
-ADSR is deferred out of Phase 1 (Aug 2026) to protect the schedule; the phase
-accumulator already removes most click artifacts.
-
-** DONE Phase 2 - MVP scope
-
-*** DONE Restructure =Engine.steps[]= to note index + enabled flag
-*** DONE Implement =set_step_note= (=set_tempo= = =set_bpm=); =toggle_step= CUT
-*** DONE Change platform interface to =fill_buffer(buf, n)=
-
-** DONE Phase 3 - Build hygiene
-
-*** DONE Add =engine/= to =ARM_SRCS=
-*** DONE =-DSTM32F446xx= -> F411
-*** DONE Point =flash:= at the F411 discovery OpenOCD config
-*** DONE Enable the FPU in CFLAGS
-*** DONE Course exercise files no longer compiled (explicit =ARM_SRCS=)
-*** DONE Split the Makefile so each target has its own compiler and wildcard
-*** DONE Replace GCC with Clang/LLVM on both targets
-CLOSED: [2026-10-17 Sat]
-    Host builds with =clang=, ARM with =arm-clang= (=clang-unwrapped
-    --target=thumbv7em-none-eabihf=) and =ld.lld=. Firmware links =-nostdlib=
-    with no libc/libm; =platform/stm32/aeabi.c= provides =__aeabi_memcpy4=,
-    which Clang emits for the =Engine= return. The linker script needed
-    whitespace in the =MEMORY= line for lld. =picolibc= was removed from the
-    flake (the Nix package is x86-64, not ARM).
-
-** DONE Phase 4 - Codec bring-up (hardware)
-
-*** DONE Confirm pinout in UM1842
-CLOSED: [2026-09-17 Thu]
-    Confirmed from UM1842 / ST BSP (32f411ediscovery-bsp):
-    - Codec control: I2C1 SCL = PB6 (AF4), SDA = PB9 (AF4)
-    - Codec reset: PD4 (push-pull; drive high to release)
-    - I2S3: MCK = PC7, SCK = PC10, SD = PC12, WS = PA4 (all AF6)
-    - I2S DMA: DMA1 Stream7, channel 0, half-word, memory-to-peripheral
-    - Codec 7-bit address 0x4A; chip ID reg 0x01, ID 0xE0 (mask 0xF8)
-*** DONE Release codec from reset
-CLOSED: [2026-09-17 Thu]
-    Active-low RESET tied to PD4. =codec_reset()= pulses low then high, leaves
-    it high; measured ~2.9 V (VDD) after boot. If it stays low the chip will
-    not even ACK on I2C. Most common cause of silent-jack.
-*** DONE Read CS43L22 chip ID over I2C
-CLOSED: [2026-09-17 Thu]
-    =i2c1_byte_read(0x4A, 0x01)= returns 0xE0 on hardware. Cheapest sanity
-    check in the whole chain.
-*** DONE Codec init sequence
-CLOSED: [2026-09-17 Thu]
-    =codec_init()= in =src/codec.c=: 15 register writes (auto-detect output,
-    I2S slave, volumes, and the soft-ramp tail ST omits from the datasheet).
-    Verified by writing MASTER_A_VOL and reading it back (0xE5). Leaves the
-    codec powered off; power-on belongs to the next item.
-*** DONE Configure PLLI2S and I2S prescaler
-CLOSED: [2026-10-01 Thu]
-    HSE 8 MHz -> PLLI2S M=8 / N=258 / R=3 = 86 MHz I2SxCLK, then I2SDIV/ODD
-    for 48 kHz. MCK output must be enabled (codec is I2S slave).
-*** DONE DMA circular, half-word, mem-to-periph into =SPI3->DR=
-CLOSED: [2026-10-01 Thu]
-    Half-transfer + transfer-complete interrupts; engine fills the half DMA is
-    not reading. =DMA1_Stream7=, circular, 16-bit, memory-to-peripheral; the
-    handler refills the idle half and is the single owner of the engine.
-*** DONE Stereo interleaving in =platform_stm32.c=
-CLOSED: [2026-10-01 Thu]
-    I2S wants L,R,L,R. Engine stays mono; the platform layer duplicates. Keep
-    this out of the engine.
-
-*** Fallback if codec bring-up stalls
-    TIM PWM to a free pin + RC low-pass into the jack. Mono, ~8-9 bits, ugly -
-    and on-genre if the project goes retro. Gets the sequencer audible in about
-    an hour and validates step timing on real hardware. Same =fill_buffer=
-    interface, so no work is wasted when the codec later comes up.
-
-** Phase 5 - Sound design (after audible)
-
-*** DONE Filter types + audition (2-pole state-variable filter)
-CLOSED: [2026-10-13 Tue]
-    =FilterType= is =FILTER_NONE / FILTER_BAND_PASS / FILTER_LOW_PASS=
-    / =FILTER_HIGH_PASS=. =filter_process= is a Chamberlin SVF: one core
-    (=low += f*band; high = x - low - q*band; band += f*high=) yields LP/HP/BP;
-    =NONE= returns early (true bypass). =f= from cutoff is =2*PI*fc/fs= clamped
-    <=1.0 (~=fs/6= ~ 8 kHz at 48 kHz, the Euler stability limit); =q= is the
-    damping from =engine_set_resonance= (=q = 2 - res*1.95=). A PA1 pot drives
-    resonance live on hardware. See the V1 build plan, step A.
-*** TODO Add a clean/crushed flag
-    Shared oscillators, shared output path. Retro mode = mask low bits, hold
-    samples, bypass filter. Roughly 30 lines. Lets the choice be made by ear on
-    real hardware instead of on paper now.
-*** TODO If clean: bandlimited oscillators (PolyBLEP) for saw and square
-*** TODO If retro: duty-cycle control on the square, LFSR noise channel
-*** DONE Replace =sinf()= with a lookup table before it runs on the MCU
-CLOSED: [2026-10-02 Fri]
-    256-entry int16 wavetable in =engine/sine_table.h=, generated by
-    =tools/gen_sine.c=. Refill cost 70,081 -> 28,708 cycles; =sinf= no longer
-    linked.
-
-** Phase 6 - Controls
-
-*** DONE Controls + display design (V1)
-CLOSED: [2026-10-04 Sun]
-    Two-state PLAY/EDIT model, 8 pads + rotary encoder + 3 pots + 2 cycle
-    buttons, SSD1306 OLED. See "Controls (V1)" and "Bill of Materials (V1)".
-*** TODO Pad scan + =platform_on_button=
-*** TODO Rotary encoder (note) + 3 pots via ADC
-*** TODO PLAY/EDIT state machine + live audition
-*** DONE SSD1306 OLED integration (add =src/ssd1306.c= to =ARM_SRCS=, fix driver)
-*** TODO Wave/filter cycle buttons + runtime =codec_set_volume=
-*** TODO 74HC165 only if pins run out (8 pads on direct GPIO first)
-
-0  PLAY 120BPM VOL 65
-1  STEP 3/8  E4
-2  C4D4..[E4]G4..A4..
-3  WAVE SINE  FILT LP
-4  CUT 4000Hz
-5  RES 0.80  GATE 1.0
-6  ENC E4    SEL 3
-7  ISR 28708  I2C OK
-
-
-* Folder Structure
-
-** Intended
-#+BEGIN_EXAMPLE
-synth/
-|- engine/          # pure C99, zero platform deps
-|  |- oscillator.c
-|  |- envelope.c
-|  |- filter.c
-|  \- sequencer.c
-|
-|- platform/
-|  |- stm32/        # I2S, DMA, codec, GPIO
-|  \- desktop/      # miniaudio, stdin, aplay pipe
-|
-|- hal/             # abstract interface headers
-|- Inc/             # shared headers
-\- tools/           # scripts, wav dumpers, debug helpers
-#+END_EXAMPLE
-
-** Actual
-#+BEGIN_EXAMPLE
-synth/
-|- engine/engine.c        # everything: osc + filter + sequencer
-|- engine/sine_table.h    # generated wavetable
-|- engine/tb.c            # assert runtime (portable; links into both targets)
-|- engine/ui.c            # engine state -> text, portable (no hardware access)
-|- platform/desktop/platform_cli.c   # desktop target: raw int16 on stdout
-|- platform/stm32/platform_stm.c     # STM32 target (DMA ISR, pad/pot polling)
-|- platform/stm32/{i2c,codec,i2s,i2s_dma,gpio,systick,adc}.c
-|- platform/stm32/ssd1306.c          # OLED driver (I2C; not portable)
-|- platform/stm32/stm32f411_startup.c
-|- platform/stm32/aeabi.c            # __aeabi_memcpy4 (no ARM compiler-rt)
-|- Inc/                   # shared headers (flat; one dir for both targets)
-|- main.c                 # shared entry point, calls platform_init()
-|- tools/gen_sine.c       # host-only wavetable generator
-\- Makefile
-#+END_EXAMPLE
-
-The ten course-scaffolding files (=adc_dma=, =dma=, =gpio_exti=, =iwdg=, =rtc=,
-=spi=, =tim=, =uart=, =uart_dma=, =syscalls=) were deleted in the folder reorg;
-they were in no build target and nothing called them. Recover from git history
-if needed.
-
-=ui.c= sits in =engine/= because it is portable (it formats =engine_get_note()=
-into text and calls only =ssd1306_*=). =ssd1306.c= stays in =platform/stm32/=
-because it talks to I2C hardware. That asymmetry is the HAL gap: =ui.c= currently
-depends on a hardware-specific header, which a =display.h= abstraction would fix.
-
-The split into =oscillator.c= / =envelope.c= / =filter.c= / =sequencer.c= is
-worth doing when the envelope gets written - that is the natural moment, since
-=engine.c= will otherwise start carrying two state machines.
-
-* Engine Components
-
-** Oscillator
-Pure math function producing a sample value. Waveforms: sine, saw, square,
-triangle. No platform knowledge whatsoever.
-
-** Envelope (ADSR)
-State machine in software. Scales oscillator output over time.
-States: attack, decay, sustain, release. A linear attack/release ramp exists
-today (=MAX_RAMP=); full ADSR is deferred.
-
-** Filter
-Two-pole state-variable filter (Chamberlin), applied per sample. One core
-yields low-pass, high-pass and band-pass; =NONE= bypasses (returns early). The
-cutoff sets =f = 2*PI*fc/fs=, clamped <= 1.0 for Euler stability (~=fs/6= ~
-8 kHz at 48 kHz; the LP/HP/BP Euler integrator is unstable above that); default
-4000 Hz. Resonance sets the damping =q= (=q = 2.0 - res*1.95=): higher
-resonance = lower q = higher Q; default =res= 0.3 -> =q ~= 1.414= (~Butterworth).
-The two integrator states (=ic1eq=/=ic2eq=) carry between samples and are never
-clamped - only the int16 output is. A PA1 pot drives =engine_set_resonance=
-live on hardware.
-
-** Step Sequencer
-Array of 8 steps, each with a note and on/off state. Counts samples to advance
-steps. Completely divorced from audio output.
-
-* References
-
-- *RM0383* - STM32F411 reference manual (I2S is in the SPI chapter)
-- *UM1842* - 32F411EDISCOVERY user manual, schematic and pinout
-- *CS43L22 datasheet* - Cirrus Logic, register map (DS792F2)
-- *STM32CubeF4* - =stm32f4_discovery_audio_codec.c= for the init sequences
+- RM0383 — manuel de référence du STM32F411 (I2S dans le chapitre SPI)
+- UM1842 — carte 32F411EDISCOVERY, brochage et schéma
+- DS792F2 — datasheet du codec CS43L22
+- Le F411 n'a pas de DAC interne : l'audio passe obligatoirement par I2S.
