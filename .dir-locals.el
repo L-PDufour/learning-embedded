@@ -63,6 +63,6 @@
  (c-mode . ((c-basic-offset . 2)
             (indent-tabs-mode . nil)
             (tab-width . 8)))
- (c-ts-mode . ((c-ts-mode-indent-offset . 2)
+ (c-ts-mode . ((c-ts-indent-offset . 2)
                (indent-tabs-mode . nil)
                (tab-width . 8))))

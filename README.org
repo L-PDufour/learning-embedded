@@ -4,14 +4,19 @@
 
 * Présentation
 
-Synthétiseur logiciel bare-metal pour la carte STM32F411E-DISCOVERY. Le moteur
-utilise C99, sans dépendance à la plateforme : le même code tourne sur le
-microcontrôleur et sur le desktop. Séquenceur 8 pas, quatre formes d'onde,
-filtre réglable, sortie stéréo 16 bits via I2S vers le codec CS43L22, alimentée
-par DMA.
+Synthétiseur logiciel bare-metal. Le code courant cible la carte
+STM32F411E-DISCOVERY (codec CS43L22) ; la carte V1 est la WeAct Studio
+STM32F411CEU6 v3.0 avec un module GY-PCM5102 (migration décidée le 2026-12-30,
+voir « Migration WeAct v3.0 »). Le moteur utilise C99, sans dépendance à la
+plateforme : le même code tourne sur le microcontrôleur et sur le desktop.
+Séquenceur 8 pas (12 en cible V1), quatre formes d'onde, filtre réglable,
+sortie stéréo 16 bits via I2S vers un DAC, alimentée par DMA.
 
 * État
 
+- *Migration carte (2026-12-30, planifiée)* : WeAct F411CEU6 v3.0 + DAC
+  PCM5102, séquenceur 12 pas, clavier chromatique construit *avant* le mode
+  PLAY. Rien de codé : voir « Migration WeAct v3.0 ».
 - Audio live sur hardware : I2C1 pour la configuration du codec, I2S3 +
   DMA circulaire, interruption ping-pong qui alimente le moteur en temps réel.
 - Moteur : 8 pas, gamme majeure, oscillateur, enveloppe, filtre
@@ -38,36 +43,142 @@ vers le DMA.
 
 * Chemin du signal
 
+Cible WeAct v3.0 (la chaîne actuelle sur la DISCOVERY est celle du dessous) :
+
+#+BEGIN_EXAMPLE
+engine -> DMA (ping-pong) -> I2S3 -> PCM5102 -> ligne 3,5 mm
+                                     ^
+                        pas de MCLK (PLL interne du PCM5102)
+I2C1 : OLED SSD1306 seul (le codec I2C disparaît de la cible)
+#+END_EXAMPLE
+
 #+BEGIN_EXAMPLE
 engine -> DMA (ping-pong) -> I2S3 -> CS43L22 -> jack 3,5 mm
                                     ^
                                I2C1 (config, une fois au boot)
 #+END_EXAMPLE
 
-Deux bus, deux rôles : I2C1 configure le codec (format, volume, alimentation),
-I2S3 transporte le flux d'échantillons. Ils se testent séparément.
+Sur la cible, I2S3 transporte seul le flux d'échantillons : format et non-mute
+deviennent des straps de soudure (=FMT=/=XSMT=/=DEMP=) sur le module, et le
+volume passe côté moteur. Les deux chemins se testent séparément.
 
 * Contrôles (V1)
 
 | Contrôle     | Matériel          | Action                                            |
 |--------------+-------------------+---------------------------------------------------|
-| 8 pads       | boutons           | PLAY : maintenir pour éditer ; STOP : jouer       |
+| 12 pads      | boutons           | STOP : clavier ; PLAY : maintenir pour éditer     |
 | Note         | encodeur rotatif  | note du pas sélectionné (=NOTE_REST= et au-delà)  |
 | PLAY / STOP  | push de l'encodeur| bascule du transport                              |
 | Tempo        | potentiomètre     | 40-240 BPM                                        |
 | Cutoff       | potentiomètre     | ~200 Hz - 12 kHz                                  |
-| Volume       | potentiomètre     | volume maître, plafonné                           |
+| Volume       | potentiomètre     | volume maître, côté moteur (pas de codec), plafonné |
 | Wave/Filter  | boutons           | 4 ondes / LP, HP, bypass                          |
-| Écran        | OLED SSD1306      | état, valeurs, motif 8 pas                        |
+| Écran        | OLED SSD1306      | état, valeurs, motif 12 pas (2 rangées de 6)      |
 
 Deux états : PLAY (la boucle tourne, maintenir un pad l'auditionne) et STOP
-(les 8 pads forment un clavier d'une octave). Une seule voix, pas de layering.
+(les 12 pads forment un clavier chromatique d'une octave, façon piano
+7 blanches + 5 noires — voir « Face avant »). Une seule
+voix, pas de layering ; l'overdub (jouer par-dessus la boucle) est hors V1.
+Construction *clavier-d'abord* : les 12 pads live sont validés avant le
+séquenceur.
+
+* Migration WeAct v3.0 (décidée 2026-12-30, non commencée)
+
+Même MCU (STM32F411CEU6) mais boîtier LQFP48 : pas de port PC sauf PC13-PC15,
+pas de port PD, cristal HSE 25 MHz au lieu de 8 MHz, aucun codec embarqué.
+Conséquences :
+
+- PLLI2S : =M= passe de 8 à 25 (entrée VCO = 1 MHz dans les deux cas). C'est
+  LE piège : mauvais M = mauvais MCLK = silence alors que le code « semble »
+  bon.
+- I2S3 change de broches (PC10/PC12 n'existent pas) : SCK =PB3=, WS =PA4=
+  (inchangé), SD =PB5=, toujours AF6. Le DMA (DMA1_Stream7) ne bouge pas.
+- Pas de MCLK : le PCM5102 régénère son horloge depuis BCK (=MCKOE=0=, fil
+  SCK non connecté). La contrainte 256×Fs disparaît.
+- =codec.c= est retiré de la cible (gardé pour la config DISCOVERY) : pas de
+  puce I2C, pas de broche reset (ex-PD4). Les straps =FMT= (I2S), =XSMT=
+  (high = non-mute) et =DEMP= (off) se vérifient à la soudure avant le
+  premier son.
+- Volume maître côté moteur ; sortie ligne, pas casque — un ampli casque
+  ira au BOM si le boîtier garde un jack.
+- LED de diagnostic : PC13 (active low).
+- Flash : les pads SWD gardent OpenOCD/ST-Link ; l'USB-C ajoute le bootloader
+  DFU ROM (alternative sans débogeur, utile pour le produit fini).
+
+** Brochage proposé (à vérifier contre le silk de la carte)
+
+| Fonction  | Broches                                         |
+|-----------+-------------------------------------------------|
+| I2S3      | PB3 (SCK), PA4 (WS), PB5 (SD)                   |
+| I2C1 OLED | PB8 (SCL), PB9 (SDA)                            |
+| Pots ×4   | PA0 (tempo), PA1 (resonance), PA2 (cutoff), PA3 (volume) |
+| 12 pads   | PB6, PA5, PA6, PA7, PA8, PA9, PA10, PB0, PB1, PB2, PB10, PB11 |
+| Encodeur  | PB4 (A), PA15 (B), PB14 (poussoir)              |
+| WAVE/FILT | PB7, PB12                                       |
+| LED       | PC13 (embarquée)                                |
+
+26 broches sur ~30 utilisables (PA11/PA12 = USB, PA13/PA14 = SWD exclues),
+4 de marge (PB13, PB15, PC14, PC15). Le 4e pot (resonance) a forcé le pad
+qui était sur PA3 à déménager sur PB6 — les broches ADC (PA0-PA7, PB0) sont
+rares et se placent en premier. Note : PB3/PB4/PA15 sont des broches JTAG,
+libres en mode SWD par défaut.
+
+** Face avant (2026-12-30)
+
+Gabarits dans =hardware/= — =front-panel-240x120.svg= (perçage 1:1) et
+=wiring-schematic.svg= (câblage). Contreplaqué 240×120 mm, épaisseur ≤ 6 mm
+(bagues filetées courtes). Imprimer à 100 % (A4 paysage) et vérifier chaque
+Ø au pied à coulisse avant de percer.
+
+Trois zones :
+
+- *Contrôles* (haut, y=22) : fenêtre OLED 26×16, encodeur Ø7, WAVE + FILT
+  Ø12, 4 pots Ø9.5 au pas 24 (TEMPO, CUT, RES, VOL), jack de sortie ligne
+  Ø6 à droite.
+- *Réserve* (milieu, y=50, en pointillés — percer seulement si usage) :
+  1 encodeur + 3 boutons + 4 pots ; accueillera réglages futurs (octave,
+  record, contrôles par voix).
+- *Clavier* (bas) : 2 rangées façon piano — 7 touches blanches Ø12 au pas
+  26 mm (taille enfant) + 5 touches noires Ø12 intercalées (pas de noire
+  entre E-F ni B-C). 7 + 5 = 12 = une octave chromatique complète, ce qui
+  règle la question des 12 vs 13 touches.
+
+Interrupteurs : DS228/DS428 12 mm, variante *momentary uniquement* — les
+self-lock gardent la note bloquée. 14 utilisés (12 pads + WAVE + FILT),
+les contacts vont de la broche GPIO à GND, pull-ups internes, pas de
+résistances. Les broches des touches sont libres : la géométrie piano est
+uniquement celle du panneau.
+
+** Ordre de construction
+
+1. =platform/stm32/board.h= : HSE_MHZ, M de PLLI2S, broches. La DISCOVERY
+   reste compilable comme config de référence. =make cli= vert.
+2. Moteur (hôte) : =ENGINE_STEPS_MAX= 8 -> 12 ; table chromatique (12
+   demi-tons + ut aigu + =NOTE_REST=) ; auditer les 8 en dur.
+3. Blink WeAct (PC13) : prouve HSE 25 MHz + PLL.
+4. Premier son PCM5102 : I2S3 nouvelles broches + DMA ; straps vérifiés ;
+   silence numérique d'abord, puis moteur.
+5. Clavier (2 rangées façon piano, voir « Face avant ») : 12 pads mono,
+   dernière touche gardée, scan sur SysTick avec anti-rebond (2-3 lectures
+   constantes) ; comportement à la release (stop vs reprise de la touche
+   tenue précédente) à décider à l'écriture.
+6. Mode PLAY : horloge de pas sur la même voix, poussoir encodeur =
+   transport, maintenir un pad = édition.
+7. PCB porteur (module WeAct soudé, DAC, OLED, pads/pots/encodeur, alim) —
+   seulement après validation du brochage aux étapes 5-6.
 
 * Feuille de route
 
-1. Sonore — codec, DMA, moteur : fait.
-2. Jouable — surface de contrôle V1.
-3. Fini — motif au démarrage, plafond de volume, boîtier.
+1. Sonore — codec, DMA, moteur : fait (carte DISCOVERY).
+2. Migration WeAct — =board.h=, moteur 12 pas chromatique, blink, PCM5102 :
+   planifié (section « Migration WeAct v3.0 »).
+3. Jouable — clavier 12 touches d'abord, puis mode PLAY (séquenceur).
+4. Fini — motif au démarrage, plafond de volume, PCB, boîtier.
+5. V2 (évoqué, non planifié) — refactor =Voice= : une voix -> quatre
+   (polysynthèse, et l'overdub revient gratuitement). Coût CPU mesuré
+   compatible (~20 % du budget 48 kHz avec filtre partagé), aucun
+   changement de broches ; les contrôles additionnels logent dans la
+   rangée réserve de la face avant.
 
 * Compiler et vérifier
 
@@ -97,6 +208,8 @@ main.c         point d'entrée commun, appelle platform_init()
 * Références
 
 - RM0383 — manuel de référence du STM32F411 (I2S dans le chapitre SPI)
-- UM1842 — carte 32F411EDISCOVERY, brochage et schéma
-- DS792F2 — datasheet du codec CS43L22
+- UM1842 — carte 32F411EDISCOVERY, brochage et schéma (config de référence)
+- DS792F2 — datasheet du codec CS43L22 (config de référence)
+- PCM5102A (TI) — datasheet du DAC cible : straps FMT/XSMT/DEMP, PLL interne
+- Schéma WeAct STM32F411CEU6 v3.0 — brochage LQFP48, HSE 25 MHz (à vérifier)
 - Le F411 n'a pas de DAC interne : l'audio passe obligatoirement par I2S.

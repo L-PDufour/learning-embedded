@@ -44,6 +44,8 @@
             stlink
             picocom
             alsa-utils
+            sdl3
+            sdl3-ttf
           ];
 
           shellHook = ''

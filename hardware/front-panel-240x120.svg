@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synth V1 - face avant 240x120 mm - controls + rangee RESERVE + clavier - IMPRIMER A 100% (A4 paysage) -->
+<svg xmlns="http://www.w3.org/2000/svg" width="240mm" height="120mm"
+     viewBox="0 0 240 120" font-family="sans-serif">
+  <rect x="0" y="0" width="240" height="120" fill="none" stroke="#000" stroke-width="0.3"/>
+
+  <text x="120" y="6" font-size="3" text-anchor="middle">SYNTH V1 — FACE AVANT 240×120 mm — contrôles + rangée réserve (pointillés = percer plus tard) — imprimer à 100 %</text>
+
+  <!-- fixation boîtier Ø3.2 -->
+  <g stroke="#000" stroke-width="0.3" fill="none">
+    <circle cx="10" cy="10" r="1.6"/><circle cx="230" cy="10" r="1.6"/>
+    <circle cx="10" cy="110" r="1.6"/><circle cx="230" cy="110" r="1.6"/>
+  </g>
+
+  <!-- RANGÉE A : contrôles y=22 -->
+  <rect x="14" y="14" width="26" height="16" fill="none" stroke="#000" stroke-width="0.3"/>
+  <circle cx="54" cy="22" r="3.5" fill="none" stroke="#000" stroke-width="0.3"/>
+  <line x1="51" y1="22" x2="57" y2="22" stroke="#000" stroke-width="0.15"/>
+  <line x1="54" y1="19" x2="54" y2="25" stroke="#000" stroke-width="0.15"/>
+  <circle cx="80" cy="22" r="6" fill="none" stroke="#000" stroke-width="0.3"/>
+  <line x1="77" y1="22" x2="83" y2="22" stroke="#000" stroke-width="0.15"/>
+  <line x1="80" y1="19" x2="80" y2="25" stroke="#000" stroke-width="0.15"/>
+  <circle cx="106" cy="22" r="6" fill="none" stroke="#000" stroke-width="0.3"/>
+  <line x1="103" y1="22" x2="109" y2="22" stroke="#000" stroke-width="0.15"/>
+  <line x1="106" y1="19" x2="106" y2="25" stroke="#000" stroke-width="0.15"/>
+  <g fill="none" stroke="#000" stroke-width="0.3">
+    <circle cx="134" cy="22" r="4.75"/><circle cx="158" cy="22" r="4.75"/>
+    <circle cx="182" cy="22" r="4.75"/><circle cx="206" cy="22" r="4.75"/>
+  </g>
+  <g stroke="#000" stroke-width="0.15">
+    <line x1="131" y1="22" x2="137" y2="22"/><line x1="134" y1="19" x2="134" y2="25"/>
+    <line x1="155" y1="22" x2="161" y2="22"/><line x1="158" y1="19" x2="158" y2="25"/>
+    <line x1="179" y1="22" x2="185" y2="22"/><line x1="182" y1="19" x2="182" y2="25"/>
+    <line x1="203" y1="22" x2="209" y2="22"/><line x1="206" y1="19" x2="206" y2="25"/>
+  </g>
+  <circle cx="226" cy="22" r="3" fill="none" stroke="#000" stroke-width="0.3"/>
+  <line x1="223" y1="22" x2="229" y2="22" stroke="#000" stroke-width="0.15"/>
+  <line x1="226" y1="19" x2="226" y2="25" stroke="#000" stroke-width="0.15"/>
+
+  <g font-size="3" text-anchor="middle" fill="#000">
+    <text x="27" y="38">OLED</text>
+    <text x="54" y="38">ENC</text>
+    <text x="80" y="38">WAVE</text>
+    <text x="106" y="38">FILT</text>
+    <text x="134" y="38">TEMPO</text>
+    <text x="158" y="38">CUT</text>
+    <text x="182" y="38">RES</text>
+    <text x="206" y="38">VOL</text>
+    <text x="226" y="38">OUT</text>
+  </g>
+
+  <!-- RANGÉE B : réserve (pointillés, percer seulement si besoin) y=50 -->
+  <text x="27" y="51" font-size="3" text-anchor="middle" fill="#000">RÉSERVE</text>
+  <g fill="none" stroke="#000" stroke-width="0.3" stroke-dasharray="1.5,1">
+    <circle cx="54" cy="50" r="3.5"/>
+    <circle cx="80" cy="50" r="6"/><circle cx="106" cy="50" r="6"/>
+    <circle cx="134" cy="50" r="4.75"/><circle cx="158" cy="50" r="4.75"/>
+    <circle cx="182" cy="50" r="4.75"/><circle cx="206" cy="50" r="4.75"/>
+    <circle cx="226" cy="50" r="6"/>
+  </g>
+
+  <!-- clavier : noires y=76 -->
+  <g fill="none" stroke="#000" stroke-width="0.3">
+    <circle cx="55"  cy="76" r="6"/><circle cx="81"  cy="76" r="6"/>
+    <circle cx="133" cy="76" r="6"/><circle cx="159" cy="76" r="6"/>
+    <circle cx="185" cy="76" r="6"/>
+  </g>
+  <g stroke="#000" stroke-width="0.15">
+    <line x1="52" y1="76" x2="58" y2="76"/><line x1="55" y1="73" x2="55" y2="79"/>
+    <line x1="78" y1="76" x2="84" y2="76"/><line x1="81" y1="73" x2="81" y2="79"/>
+    <line x1="130" y1="76" x2="136" y2="76"/><line x1="133" y1="73" x2="133" y2="79"/>
+    <line x1="156" y1="76" x2="162" y2="76"/><line x1="159" y1="73" x2="159" y2="79"/>
+    <line x1="182" y1="76" x2="188" y2="76"/><line x1="185" y1="73" x2="185" y2="79"/>
+  </g>
+  <g font-size="3" text-anchor="middle" fill="#000">
+    <text x="55" y="89">C#</text><text x="81" y="89">D#</text>
+    <text x="133" y="89">F#</text><text x="159" y="89">G#</text>
+    <text x="185" y="89">A#</text>
+  </g>
+
+  <!-- blanches y=99, pas 26, centrées 42..198 -->
+  <g fill="none" stroke="#000" stroke-width="0.3">
+    <circle cx="42"  cy="99" r="6"/><circle cx="68"  cy="99" r="6"/>
+    <circle cx="94"  cy="99" r="6"/><circle cx="120" cy="99" r="6"/>
+    <circle cx="146" cy="99" r="6"/><circle cx="172" cy="99" r="6"/>
+    <circle cx="198" cy="99" r="6"/>
+  </g>
+  <g stroke="#000" stroke-width="0.15">
+    <line x1="39" y1="99" x2="45" y2="99"/><line x1="42" y1="96" x2="42" y2="102"/>
+    <line x1="65" y1="99" x2="71" y2="99"/><line x1="68" y1="96" x2="68" y2="102"/>
+    <line x1="91" y1="99" x2="97" y2="99"/><line x1="94" y1="96" x2="94" y2="102"/>
+    <line x1="117" y1="99" x2="123" y2="99"/><line x1="120" y1="96" x2="120" y2="102"/>
+    <line x1="143" y1="99" x2="149" y2="99"/><line x1="146" y1="96" x2="146" y2="102"/>
+    <line x1="169" y1="99" x2="175" y2="99"/><line x1="172" y1="96" x2="172" y2="102"/>
+    <line x1="195" y1="99" x2="201" y2="99"/><line x1="198" y1="96" x2="198" y2="102"/>
+  </g>
+  <g font-size="3" text-anchor="middle" fill="#000">
+    <text x="42" y="114">C</text><text x="68" y="114">D</text>
+    <text x="94" y="114">E</text><text x="120" y="114">F</text>
+    <text x="146" y="114">G</text><text x="172" y="114">A</text>
+    <text x="198" y="114">B</text>
+  </g>
+
+  <!-- légende -->
+  <g font-size="2.4" fill="#000">
+    <text x="4" y="63">Rangée réserve : 1 encodeur Ø7 + 3 boutons Ø12 + 4 pots Ø9.5 — pointillés, à percer seulement si ajout (réglages par voix, octave, etc.)</text>
+    <text x="4" y="67">Ø12 : 7 blanches (pas 26) + 5 noires + WAVE + FILT — DS228 MOMENTARY (self-lock interdits) — contreplaqué ≤ 6 mm — vérifier chaque Ø au calibre</text>
+  </g>
+</svg>
